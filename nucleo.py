@@ -1059,6 +1059,101 @@ def player_mark(side: str, kind: str, text: str, center_y: float | None = None) 
     return "square"
 
 
+_SKILL_NAMES = {"X", "Y", "Z", "F", "A", "H", "FB", "U"}
+_RECEIVER_CLUSTER = {"X", "Z", "F", "A"}
+
+
+def de_nome(nome: str) -> str:
+    """Contrai a preposição com o artigo: o halfback vira do halfback."""
+    if nome.startswith("o "):
+        return "do " + nome[2:]
+    if nome.startswith("a "):
+        return "da " + nome[2:]
+    return "de " + nome
+
+
+def spoken_player(label: str, cx: float, cy: float, mates: list[tuple[str, float, float]]) -> str:
+    """Nome de recebedor, tight end ou running back. A letra do desenho não muda."""
+    text = (label or "").strip()
+    if text not in _SKILL_NAMES:
+        return text or "o jogador"
+    if text == "FB":
+        return "o fullback"
+    if text == "X":
+        return "o recebedor da esquerda"
+    if text in ("Y", "U"):
+        other = "U" if text == "Y" else "Y"
+        if any(mate == other for mate, _x, _y in mates):
+            return "o tight end da esquerda" if cx < FIELD_W / 2 else "o tight end da direita"
+        return "o tight end"
+    if text == "Z":
+        if _cluster_role(cx, cy, mates) == "o recebedor do meio":
+            return "o recebedor do meio"
+        return "o recebedor da direita"
+    if text == "H":
+        if cy <= LOS_Y + 2 * YARD:
+            return "o wing da esquerda" if cx < FIELD_W / 2 else "o wing da direita"
+        if _backfield_mate(cx, cy, mates, {"A", "H"}):
+            return "o halfback da esquerda" if cx < FIELD_W / 2 else "o halfback da direita"
+        return "o halfback"
+    if text == "A":
+        if cy > LOS_Y + 2.5 * YARD:
+            return "o halfback da esquerda" if cx < FIELD_W / 2 else "o halfback da direita"
+        if _opposite_wing(cx, mates):
+            return "o wing da esquerda" if cx < FIELD_W / 2 else "o wing da direita"
+        clustered = _cluster_role(cx, cy, mates)
+        if clustered:
+            return clustered
+        if _beside_tight_end(cx, cy, mates):
+            return "o tight end da esquerda" if cx < FIELD_W / 2 else "o tight end da direita"
+        return "o recebedor de dentro"
+    return _cluster_role(cx, cy, mates) or "o recebedor do meio"
+
+
+def _cluster_role(cx: float, cy: float, mates: list[tuple[str, float, float]]) -> str | None:
+    group = [
+        x
+        for mate, x, y in mates
+        if mate in _RECEIVER_CLUSTER and abs(x - cx) <= 6 * YARD and abs(y - cy) <= 2 * YARD
+    ]
+    if not group:
+        return None
+    center = FIELD_W / 2
+    farther = any(abs(x - center) > abs(cx - center) + 8 for x in group)
+    closer = any(abs(x - center) < abs(cx - center) - 8 for x in group)
+    if farther and closer:
+        return "o recebedor do meio"
+    if farther:
+        return "o recebedor de dentro"
+    if closer:
+        return "o recebedor de fora"
+    return "o recebedor do meio"
+
+
+def _backfield_mate(cx: float, cy: float, mates: list[tuple[str, float, float]], labels: set[str]) -> bool:
+    for mate, x, y in mates:
+        if mate not in labels or y <= LOS_Y + 2.5 * YARD:
+            continue
+        if abs(y - cy) <= 2 * YARD and abs(x - cx) > YARD:
+            return True
+    return False
+
+
+def _opposite_wing(cx: float, mates: list[tuple[str, float, float]]) -> bool:
+    center = FIELD_W / 2
+    for mate, x, y in mates:
+        if mate == "H" and y <= LOS_Y + 2 * YARD and (cx - center) * (x - center) < 0:
+            return True
+    return False
+
+
+def _beside_tight_end(cx: float, cy: float, mates: list[tuple[str, float, float]]) -> bool:
+    return any(
+        mate in ("Y", "U") and abs(x - cx) <= 3 * YARD and abs(y - cy) <= 2 * YARD
+        for mate, x, y in mates
+    )
+
+
 def route_ink(kind: str, color: str | None) -> str:
     if kind in PASS_KINDS:
         return ROUTE_INK.get(color or "laranja", ROUTE_INK["laranja"])
@@ -1090,17 +1185,17 @@ def _set(name: str, key: str, detail: str) -> tuple[str, str, str]:
 
 
 _ONE_BACK = (
-    _set("Spread", "spread", "3 recebedores, 1 tight end e 1 running back. Na linha: X e Y."),
-    _set("Trips", "trips", "trips à direita, tight end do lado oposto. Na linha: Z e Y."),
-    _set("Bunch", "bunch", "bunch à direita: Z no meio, na linha; A e F atrás. Tight end do lado oposto."),
+    _set("Spread", "spread", "3 recebedores, 1 tight end e 1 running back. Na linha: o recebedor da esquerda e o tight end."),
+    _set("Trips", "trips", "trips à direita, tight end do lado oposto. Na linha: o recebedor da direita e o tight end."),
+    _set("Bunch", "bunch", "bunch à direita: o recebedor do meio na linha, o de dentro e o de fora atrás. Tight end do lado oposto."),
     _set("Ace", "ace", "2 recebedores, 2 tight ends e 1 running back. Na linha: os dois tight ends."),
-    _set("Doubles", "doubles", "4 recebedores, dois de cada lado, e o running back na proteção. Na linha: X e Z."),
-    _set("Trey", "trey", "4 recebedores em trips e o running back na proteção. Na linha: X e Z."),
-    _set("Wide Bunch", "widebunch", "4 recebedores, bunch à direita, e o running back na proteção. Z no meio, na linha."),
+    _set("Doubles", "doubles", "4 recebedores, dois de cada lado, e o running back na proteção. Na linha: os recebedores das duas pontas."),
+    _set("Trey", "trey", "4 recebedores em trips e o running back na proteção. Na linha: o recebedor da esquerda e o da direita."),
+    _set("Wide Bunch", "widebunch", "4 recebedores, bunch à direita, e o running back na proteção. O do meio fica na linha."),
 )
 _TWO_BACK = (
-    _set("Pro", "pro", "2 recebedores, 1 tight end, fullback e halfback. Na linha: X e Y."),
-    _set("Twins", "twins", "dois recebedores do mesmo lado e 1 tight end. Na linha: X e Y."),
+    _set("Pro", "pro", "2 recebedores, 1 tight end, fullback e halfback. Na linha: o recebedor da esquerda e o tight end."),
+    _set("Twins", "twins", "dois recebedores do mesmo lado e 1 tight end. Na linha: o recebedor da esquerda e o tight end."),
     _set("Tight", "tight", "1 recebedor e 2 tight ends, fullback e halfback. Na linha: os dois tight ends."),
 )
 _FORMATION_SEED = (
@@ -1117,7 +1212,7 @@ _FORMATION_SEED = (
         "key": "t",
         "sets": (
             _set("Tight", "tight", "T fechado: dois tight ends na linha e os três backs lado a lado."),
-            _set("Pro", "pro", "T com o X aberto e o Y na linha. Os três backs continuam lado a lado."),
+            _set("Pro", "pro", "T com o recebedor aberto e o tight end na linha. Os três backs continuam lado a lado."),
         ),
     },
     {
@@ -1134,7 +1229,7 @@ _FORMATION_SEED = (
         "sets": _ONE_BACK
         + (
             _set("Strong", "strong", "pistol: fullback à direita, ao lado do quarterback, e o halfback atrás."),
-            _set("Jumbo", "pjumbo", "pistol: 1 recebedor (X), 3 tight ends e 1 running back. Na linha: X e Y. U e A recuados."),
+            _set("Jumbo", "pjumbo", "pistol: 1 recebedor, 3 tight ends e 1 running back. Na linha: o recebedor e o tight end. Os outros dois tight ends ficam recuados."),
         ),
     },
     {
@@ -1143,7 +1238,7 @@ _FORMATION_SEED = (
         "key": "goalline",
         "sets": (
             _set("Power", "power", "1 recebedor, 2 tight ends, fullback e halfback. Na linha: os dois tight ends."),
-            _set("Jumbo", "jumbo", "1 recebedor, 3 tight ends e 1 running back. Na linha: U e Y. A é o tight end recuado."),
+            _set("Jumbo", "jumbo", "1 recebedor, 3 tight ends e 1 running back. Na linha: os dois tight ends. O terceiro fica recuado."),
             _set("Deuce", "gldeuce", "goal line com os dois backs lado a lado. 1 recebedor e 2 tight ends."),
         ),
     },
@@ -1153,7 +1248,7 @@ _FORMATION_SEED = (
         "key": "wishbone",
         "sets": (
             _set("Tight", "tight", "Wishbone fechado: dois tight ends, fullback atrás do quarterback e os halfbacks mais fundos."),
-            _set("Pro", "pro", "Wishbone com o X aberto e o Y na linha. O fullback fica na frente dos dois halfbacks."),
+            _set("Pro", "pro", "Wishbone com o recebedor aberto e o tight end na linha. O fullback fica na frente dos dois halfbacks."),
         ),
     },
     {
@@ -1161,7 +1256,7 @@ _FORMATION_SEED = (
         "name": "Flexbone",
         "key": "flexbone",
         "sets": (
-            _set("Pro", "pro", "Flexbone: X aberto, Y na linha, dois wings fora da linha e o fullback atrás do quarterback."),
+            _set("Pro", "pro", "Flexbone: recebedor aberto, tight end na linha, dois wings fora da linha e o fullback atrás do quarterback."),
             _set("Tight", "tight", "Flexbone fechado: dois tight ends, wings por fora e o fullback atrás do quarterback."),
         ),
     },
@@ -1183,7 +1278,7 @@ _FORMATION_SEED = (
             _set(
                 "Trips",
                 "trips",
-                "trips à direita: tight end colado na linha, uma jarda atrás. X e Z na linha, os dois recebedores perto dele.",
+                "trips à direita: tight end colado na linha, uma jarda atrás. Os dois recebedores perto dele ficam na linha.",
             )
             if key == "trips"
             else (name, key, text)
@@ -1227,6 +1322,12 @@ _FORMATION_SEED = (
 )
 
 
+def _names_skill_letter(detail: str) -> bool:
+    """A descrição ainda cita recebedor, tight end ou running back pela letra."""
+    tokens = set(detail.replace(".", " ").replace(",", " ").replace("(", " ").replace(")", " ").replace(";", " ").split())
+    return bool(tokens & {"X", "Y", "Z", "F", "A", "H", "U", "FB"})
+
+
 def _seed_formations(conn: sqlite3.Connection) -> None:
     """Grava base e set que ainda não existem. Linha já salva permanece."""
     for index, base in enumerate(_FORMATION_SEED):
@@ -1244,11 +1345,12 @@ def _seed_formations(conn: sqlite3.Connection) -> None:
             base_id = int(row["id"])
         for set_index, (name, key, detail) in enumerate(base["sets"]):
             found = conn.execute(
-                "SELECT 1 FROM formation_set WHERE base_id = ? AND key = ?",
+                "SELECT detail FROM formation_set WHERE base_id = ? AND key = ?",
                 (base_id, key),
             ).fetchone()
             if found:
-                if base["key"] == "singleback" and key == "trips":
+                stored = str(found["detail"] or "")
+                if stored != detail and _names_skill_letter(stored):
                     conn.execute(
                         "UPDATE formation_set SET detail = ? WHERE base_id = ? AND key = ?",
                         (detail, base_id, key),

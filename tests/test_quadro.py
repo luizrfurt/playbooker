@@ -106,6 +106,26 @@ class TestBanco(unittest.TestCase):
         nucleo.open_store()
         again, _sets = nucleo.formation_menu("offense")
         self.assertEqual([key for _name, key in again], keys)
+        detail = nucleo.formation_detail("offense", "i", "pro")
+        self.assertIn("recebedor da esquerda", detail)
+        self.assertFalse(nucleo._names_skill_letter(detail))
+        conn = nucleo._connect()
+        conn.execute(
+            """
+            UPDATE formation_set
+            SET detail = ?
+            WHERE key = 'pro' AND base_id = (
+                SELECT id FROM formation_base WHERE side = 'offense' AND key = 'i'
+            )
+            """,
+            ("2 recebedores, 1 tight end, fullback e halfback. Na linha: X e Y.",),
+        )
+        conn.commit()
+        nucleo.close_store()
+        nucleo.open_store()
+        refreshed = nucleo.formation_detail("offense", "i", "pro")
+        self.assertIn("recebedor da esquerda", refreshed)
+        self.assertFalse(nucleo._names_skill_letter(refreshed))
 
 
 class TestCampo(unittest.TestCase):
@@ -178,6 +198,49 @@ class TestCampo(unittest.TestCase):
         self.assertEqual(pistol["Y"][1], line_y)
         self.assertLess(pistol["Y"][0], 400)
         self.assertNotIn("X", pistol)
+
+    def test_nome_falado_de_recebedor_e_running_back(self) -> None:
+        letters = {"X", "Y", "Z", "F", "A", "H", "FB", "U"}
+
+        def nomes(base: str, style: str) -> dict[str, str]:
+            spots = [(label, x, y) for _kind, label, x, y, _size in offense_players(base, style)]
+            said = {}
+            for label, x, y in spots:
+                if label not in letters:
+                    continue
+                mates = [(other, ox, oy) for other, ox, oy in spots if other != label]
+                said[label] = nucleo.spoken_player(label, x, y, mates)
+            return said
+
+        pro = nomes("i", "pro")
+        self.assertEqual(pro["X"], "o recebedor da esquerda")
+        self.assertEqual(pro["Y"], "o tight end")
+        self.assertEqual(pro["Z"], "o recebedor da direita")
+        self.assertEqual(pro["H"], "o halfback")
+        self.assertEqual(pro["FB"], "o fullback")
+        self.assertEqual(nucleo.de_nome(pro["H"]), "do halfback")
+
+        trey = nomes("pistol", "trey")
+        self.assertEqual(trey["A"], "o recebedor de dentro")
+        self.assertEqual(trey["F"], "o recebedor do meio")
+        self.assertEqual(trey["Z"], "o recebedor da direita")
+        self.assertEqual(trey["H"], "o halfback")
+
+        bone = nomes("t", "pro")
+        self.assertEqual(bone["A"], "o halfback da esquerda")
+        self.assertEqual(bone["H"], "o halfback da direita")
+        self.assertEqual(bone["FB"], "o fullback")
+
+        flex = nomes("flexbone", "pro")
+        self.assertEqual(flex["A"], "o wing da esquerda")
+        self.assertEqual(flex["H"], "o wing da direita")
+        self.assertEqual(flex["FB"], "o fullback")
+
+        for base, styles in nucleo.OFFENSE_SETS.items():
+            for _name, style in styles:
+                for label, said in nomes(base, style).items():
+                    self.assertNotEqual(said, label, (base, style, label))
+                    self.assertNotIn(said, letters, (base, style, label))
 
     def test_ponta_e_o_tipo_da_rota(self) -> None:
         self.assertEqual(route_ending("blockpass"), "bar")

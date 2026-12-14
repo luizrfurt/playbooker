@@ -580,6 +580,16 @@ class QuadroTatico(tk.Tk):
     def set_status(self, text: str) -> None:
         self.status_var.set(text)
 
+    def _who(self, shape: Shape | None) -> str:
+        if shape is None or not (shape.text or "").strip():
+            return "o jogador"
+        mates = [
+            (item.text, item.x + item.w / 2, item.y + item.h / 2)
+            for item in self.shapes
+            if item is not shape and item.side != "defesa" and item.kind not in ("x", "zone")
+        ]
+        return spoken_player(shape.text, shape.x + shape.w / 2, shape.y + shape.h / 2, mates)
+
     def _paint_route_color(self) -> None:
         for key, button in self.color_buttons.items():
             active = key == self.route_color
@@ -1735,8 +1745,8 @@ class QuadroTatico(tk.Tk):
                 "papass": "Custom PA",
                 "blitz": "Custom blitz",
             }[kind]
-            who = anchor.text if anchor is not None and anchor.text else "o jogador"
-            self.set_status(f"{label} de {who}. A linha sai dele.")
+            who = self._who(anchor)
+            self.set_status(f"{label} {de_nome(who)}. A linha sai dele.")
             return
         self.set_status("Rota selecionada. Arraste para mover ou puxe um ponto para ajustar.")
 
@@ -1777,9 +1787,9 @@ class QuadroTatico(tk.Tk):
         self.mouse = tuple(self.draft[0])
         self.sync_route_buttons()
         self.redraw()
-        who = shape.text or "o jogador"
+        who = self._who(shape)
         label = self._path_label()
-        self.set_status(f"{label} de {who}. A linha está nele.{tail} Clique o percurso. Botão direito conclui.")
+        self.set_status(f"{label} {de_nome(who)}. A linha está nele.{tail} Clique o percurso. Botão direito conclui.")
 
     def _clear_anchor_routes(self) -> None:
         shape = next((item for item in self.shapes if item.id == self.block_anchor), None)
@@ -1847,8 +1857,8 @@ class QuadroTatico(tk.Tk):
             self.set_status("Clique o jogador da defesa e depois Blitz.")
             return
         self._give_blitz([shape])
-        who = shape.text or "o jogador"
-        self.set_status(f"Blitz de {who}, seta vermelha para baixo.")
+        who = self._who(shape)
+        self.set_status(f"Blitz {de_nome(who)}, seta vermelha para baixo.")
 
     def blitz_one(self) -> None:
         self.begin_block_path("blitz", defense=True)
@@ -2058,7 +2068,7 @@ class QuadroTatico(tk.Tk):
         self.commit_undo(before)
         self.reload_label()
         self.redraw()
-        self.set_status("Jogada espelhada. LT e RT, X e Z, Will e Sam trocam de lado.")
+        self.set_status("Jogada espelhada. A linha, os recebedores e os linebackers de fora trocam de lado.")
 
     def mirror_route(self) -> None:
         route = self.selected_route()
@@ -2271,27 +2281,27 @@ class QuadroTatico(tk.Tk):
             "snag": "Snag",
         }
         label = labels.get(name, name.capitalize())
-        who = shape.text or "o jogador"
+        who = self._who(shape)
         if name == "motion":
-            self.set_status(f"Motion de {who}, antes do snap. Agora escolha a rota: ela começa no fim.")
+            self.set_status(f"Motion {de_nome(who)}, antes do snap. Agora escolha a rota: ela começa no fim.")
         elif name == "paroute":
-            self.set_status(f"Play action de {who}: o tracejado é o fake, a seta é a rota.")
+            self.set_status(f"Play action {de_nome(who)}: o tracejado é o fake, a seta é a rota.")
         elif name == "pablock":
-            self.set_status(f"Play action de {who}: o tracejado é o fake, a trave é o bloqueio.")
+            self.set_status(f"Play action {de_nome(who)}: o tracejado é o fake, a trave é o bloqueio.")
         elif name == "papass":
-            self.set_status(f"Play action de {who}. Depois escolha a rota, o bloqueio ou o desenho livre.")
+            self.set_status(f"Play action {de_nome(who)}. Depois escolha a rota, o bloqueio ou o desenho livre.")
         elif papass is not None:
             self.set_status(f"{label} começa no fim do play action. Ela sai quando o play action acaba.")
         elif name == "chair":
-            self.set_status(f"Chair de {who}: cinco jardas, 90° para fora e sobe de novo.")
+            self.set_status(f"Chair {de_nome(who)}: cinco jardas, 90° para fora e sobe de novo.")
         elif name == "snag":
-            self.set_status(f"Snag de {who}: entra como a slant e a seta volta para o QB.")
+            self.set_status(f"Snag {de_nome(who)}: entra como a slant e a seta volta para o QB.")
         elif name == "wheel":
-            self.set_status(f"Wheel de {who}: sai como a flat até perto da lateral e sobe em balão na go.")
+            self.set_status(f"Wheel {de_nome(who)}: sai como a flat até perto da lateral e sobe em balão na go.")
         elif name == "whip":
-            self.set_status(f"Whip de {who}: cinco jardas, ameaça para dentro e sai reto para fora.")
+            self.set_status(f"Whip {de_nome(who)}: cinco jardas, ameaça para dentro e sai reto para fora.")
         elif name == "rbrun":
-            self.set_status(f"Corrida de {who}, em vermelho, no ritmo do bloqueio.")
+            self.set_status(f"Corrida {de_nome(who)}, em vermelho, no ritmo do bloqueio.")
         elif name == "dropback":
             yards = abs(route.points[-1][1] - route.points[0][1]) / YARD
             behind = (route.points[-1][1] - LOS_Y) / YARD
@@ -2299,7 +2309,7 @@ class QuadroTatico(tk.Tk):
         elif motion is not None:
             self.set_status(f"{label} começa no fim do motion. Os outros só saem quando o motion acaba.")
         else:
-            self.set_status(f"{label} saindo de {who}.")
+            self.set_status(f"{label} saindo {de_nome(who)}.")
 
     def _strong_sign(self) -> int:
         for label in ("Y", "U"):
